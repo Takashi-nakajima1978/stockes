@@ -1391,6 +1391,18 @@ tr:hover .drag-handle,
   gap: 2px;
 }
 
+.candidate-delete-cell {
+  width: 1%;
+  text-align: right;
+}
+
+.candidate-delete {
+  min-height: 30px;
+  padding: 4px 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
 .pnl-cell small,
 .avg-price-cell small,
 .dividend-cell small {

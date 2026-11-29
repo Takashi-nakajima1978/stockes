@@ -1926,10 +1926,10 @@ function renderTable() {
 
   if (els.unheldStockTable) {
     els.unheldStockTable.innerHTML = unheldCandidates.length
-      ? unheldCandidates.map((stock) => stockRow(stock, true)).join("")
+      ? unheldCandidates.map((stock) => stockRow(stock, true, { deletable: true })).join("")
       : state.stocksLoaded
-        ? '<tr><td colspan="11" class="watchlist-empty">未保有の銘柄はありません。</td></tr>'
-        : emptyStockRow(11);
+        ? '<tr><td colspan="12" class="watchlist-empty">未保有の銘柄はありません。</td></tr>'
+        : emptyStockRow(12);
     attachTableEvents(els.unheldStockTable);
   }
 
@@ -1967,7 +1967,7 @@ function emptyStockRow(colspan) {
   return `<tr><td colspan="${colspan}">${escapeHtml(message)}</td></tr>`;
 }
 
-function stockRow(stock, compact) {
+function stockRow(stock, compact, options = {}) {
   const analysis = state.analyses[stock.symbol];
   const financials = analysis?.financials || {};
   const revenueGrowthPct = financials.edinet?.analysis?.revenueGrowthPct;
@@ -2003,6 +2003,7 @@ function stockRow(stock, compact) {
         <td>${multipleText(financials.per)}</td>
         <td>${pct(revenueGrowthPct)}</td>
         <td><span class="badge ${actionClasses[action] || "watch"}">${actionLabels[action] || "要確認"}</span></td>
+        ${options.deletable ? `<td class="candidate-delete-cell"><button type="button" class="secondary candidate-delete" data-remove="${escapeAttr(stock.symbol)}" data-remove-confirm="candidate" aria-label="${escapeAttr(stock.name)}を候補から削除" title="候補から削除">削除</button></td>` : ""}
       </tr>
     `;
   }
@@ -2191,6 +2192,8 @@ function attachTableEvents(table) {
   table.querySelectorAll("[data-remove]").forEach((button) => {
     button.addEventListener("click", async () => {
       const symbol = button.dataset.remove;
+      if (button.dataset.removeConfirm === "candidate"
+        && !window.confirm(`${button.getAttribute("aria-label")}しますか？購入・売却明細も削除されます。`)) return;
       try {
         await request(`/api/stocks/${encodeURIComponent(symbol)}`, { method: "DELETE" });
         delete state.analyses[symbol];
