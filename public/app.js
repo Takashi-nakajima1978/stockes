@@ -3958,6 +3958,7 @@ function usPositionEditor(stock, position, price = {}) {
       </div>
       <div class="position-lots sale-lots" aria-label="米国株売却明細">
         <div class="lot-section-title">売却明細</div>
+        <p class="input-note">売却日・単価・株数を入力すると、現金残高の基準日当日以降の売却代金に反映します。</p>
         <div class="lot-head">
           <span>売却日</span>
           <span>売却単価 USD</span>
@@ -9295,7 +9296,7 @@ function calculatedAccountCash(market) {
 
   const today = localDateKey();
   const afterBaseline = (date) => /^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))
-    && date > baselineDate && date <= today;
+    && date >= baselineDate && date <= today;
   let cash = Number(baseline);
   let complete = true;
   for (const item of market === "jp" ? state.jpAccountFlows : state.usAccountFlows) {
@@ -9321,9 +9322,13 @@ function calculatedAccountCash(market) {
     }
     for (const sale of Array.isArray(stock.sales) ? stock.sales : []) {
       const date = String(sale.sellDate || sale.saleDate || "");
-      if (!afterBaseline(date)) continue;
       const price = Number(sale.sellPrice ?? sale.salePrice);
       const quantity = Number(sale.quantity);
+      if (Number.isFinite(price) && price > 0 && Number.isFinite(quantity) && quantity > 0 && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        complete = false;
+        continue;
+      }
+      if (!afterBaseline(date)) continue;
       if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(quantity) || quantity <= 0) {
         complete = false;
         continue;
