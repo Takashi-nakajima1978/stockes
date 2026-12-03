@@ -29,6 +29,6 @@ if mountpoint -q "$MOUNT_POINT"; then
 else
   sudo mount "$MOUNT_POINT"
 fi`,
-    compose: `NAS_BACKUP_HOST_PATH=${mountPath} docker compose -f docker-compose.yml -f docker-compose.nas.yml up -d --build`,
+    compose: share === "share2" ? "./up-nas.sh" : `NAS_BACKUP_HOST_PATH=${mountPath} ./up-nas.sh`,
   };
 }

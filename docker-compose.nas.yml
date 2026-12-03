@@ -4,7 +4,7 @@ services:
       NAS_BACKUP_DIR: /nas-backups
     volumes:
       - type: bind
-        source: ${NAS_BACKUP_HOST_PATH:?Set NAS_BACKUP_HOST_PATH to the mounted nasne share2 directory}
+        source: ${NAS_BACKUP_HOST_PATH:-/mnt/nasne-share2}
         target: /nas-backups
         bind:
           create_host_path: false

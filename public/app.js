@@ -451,6 +451,38 @@ function usd(value) {
   return dollarFormats[Math.abs(value) >= 1000 ? 0 : 1].format(value);
 }
 
+function dailyPriceChange(price = {}) {
+  const current = finiteOrNull(price.current);
+  if (current === null || !Array.isArray(price.series)) return null;
+
+  const closesByDate = new Map();
+  for (const point of price.series) {
+    const date = String(point?.date || "").slice(0, 10);
+    const close = finiteOrNull(point?.close);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(date) && close !== null && close > 0) {
+      closesByDate.set(date, close);
+    }
+  }
+
+  const rows = [...closesByDate.entries()]
+    .map(([date, close]) => ({ date, close }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const priceDate = String(price.priceDate || "").slice(0, 10);
+  const referenceDate = /^\d{4}-\d{2}-\d{2}$/.test(priceDate) ? priceDate : rows.at(-1)?.date;
+  if (!referenceDate) return null;
+
+  const previous = rows.filter((row) => row.date < referenceDate).at(-1);
+  return previous ? current - previous.close : null;
+}
+
+function currentPriceCell(price = {}, formatter = yen, footer = "") {
+  const change = dailyPriceChange(price);
+  const changeHtml = change === null
+    ? ""
+    : `<small class="daily-price-change ${change > 0 ? "positive" : change < 0 ? "negative" : "neutral"}">${change > 0 ? "+" : change < 0 ? "−" : ""}${formatter(Math.abs(change))}</small>`;
+  return `<span class="current-price-cell">${formatter(finiteOrNull(price.current))}${changeHtml}${footer}</span>`;
+}
+
 function moneyByCurrency(value, currency = "JPY") {
   return currency === "USD" ? usd(value) : yen(value);
 }
@@ -1994,7 +2026,7 @@ function stockRow(stock, compact, options = {}) {
       <tr data-symbol="${stock.symbol}" class="${rowClasses}">
         ${nameCell}
         ${sectorCell}
-        <td>${yen(analysis?.price?.current)}</td>
+        <td>${currentPriceCell(analysis?.price)}</td>
         <td>${averagePriceCell(position, yen)}</td>
         <td>${holdingQuantityCell(stock, position)}</td>
         <td>${positionPnl(position)}</td>
@@ -2012,7 +2044,7 @@ function stockRow(stock, compact, options = {}) {
     <tr data-symbol="${stock.symbol}" class="${rowClasses}">
       ${nameCell}
       ${sectorCell}
-      <td>${yen(analysis?.price?.current)}</td>
+      <td>${currentPriceCell(analysis?.price)}</td>
       <td>${averagePriceCell(position, yen)}</td>
       <td>${positionPnl(position)}</td>
       <td>${realizedPnlCell(position, yen)}</td>
@@ -2729,7 +2761,7 @@ function renderUsTable() {
             </span>
           </div>
         </td>
-        <td>${usd(analysis?.price?.current)}${usPriceDateLabel(analysis?.price?.priceDate)}</td>
+        <td>${currentPriceCell(analysis?.price, usd, usPriceDateLabel(analysis?.price?.priceDate))}</td>
         <td>${averagePriceCell(position, usd)}</td>
         <td>${usShareCount(position.quantity)}</td>
         <td>${positionPnlUsd(position)}</td>

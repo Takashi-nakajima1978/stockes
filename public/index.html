@@ -1197,7 +1197,7 @@
                   <label><span>nasneのIPアドレス</span><input data-nas-setup="host" value="192.168.100.139" inputmode="decimal" autocomplete="off"></label>
                   <label><span>保存する共有</span><select data-nas-setup="share"><option value="nasne_home">nasne_home</option><option value="share1">share1（内蔵HDD）</option><option value="share2" selected>share2（外付けHDD）</option></select></label>
                 </div>
-                <p class="backup-note">初回はUbuntu側で一度だけ端末操作が必要です。まず共有を接続し、次に再起動後も自動接続する設定を追加し、最後にアプリへ反映します。3のコマンドはdocker-compose.ymlがあるプロジェクトフォルダーで実行してください。認証情報が必要なNASにはゲスト接続できません。</p>
+                <p class="backup-note">初回はUbuntu側で端末操作が必要です。共有を接続し、自動接続を設定した後、プロジェクトフォルダーで3の短いコマンドを実行します。別運用として起動する場合はCompose名を追加します。認証情報が必要なNASにはゲスト接続できません。</p>
                 <div class="nas-command-grid">
                   <section><h5>1. 共有を接続</h5><pre id="nasMountCommand"></pre><button type="button" class="secondary" data-backup-action="nas-copy-mount">接続コマンドをコピー</button></section>
                   <section><h5>2. 再起動後も自動接続</h5><pre id="nasPersistCommand"></pre><button type="button" class="secondary" data-backup-action="nas-copy-persist">自動接続設定をコピー</button></section>
