@@ -1953,6 +1953,223 @@ tr:hover .drag-handle,
   color: var(--accent);
 }
 
+.candidate-evolution-panel {
+  display: grid;
+  gap: 20px;
+}
+
+.candidate-evolution-markets,
+.candidate-evolution-reflection-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.candidate-evolution-market,
+.candidate-evolution-reflection-grid > section {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.candidate-evolution-market > .panel-title {
+  gap: 10px;
+}
+
+.candidate-evolution-market > .panel-title span {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+}
+
+.candidate-evolution-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin: 12px 0;
+}
+
+.candidate-evolution-metrics > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel-2);
+}
+
+.candidate-evolution-metrics span,
+.candidate-evolution-price small,
+.candidate-evolution-identity small,
+.candidate-evolution-reflection-grid small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.candidate-evolution-metrics strong {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.candidate-evolution-dsl-details {
+  margin: 10px 0 14px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fbfcfc;
+}
+
+.candidate-evolution-dsl-details summary {
+  cursor: pointer;
+  font-weight: 750;
+}
+
+.candidate-evolution-dsl-details p {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.candidate-evolution-dsl-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  font-size: 12px;
+}
+
+.candidate-evolution-dsl-columns ul {
+  margin: 6px 0;
+  padding-left: 18px;
+  color: var(--muted);
+}
+
+.candidate-evolution-list {
+  display: grid;
+}
+
+.candidate-evolution-row {
+  display: grid;
+  grid-template-columns: 28px minmax(120px, 1fr) auto auto;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 11px 2px;
+  border-top: 1px solid var(--line);
+}
+
+.candidate-evolution-rank {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.candidate-evolution-identity,
+.candidate-evolution-price,
+.candidate-evolution-score {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.candidate-evolution-identity strong,
+.candidate-evolution-identity small {
+  overflow-wrap: anywhere;
+}
+
+.candidate-evolution-price,
+.candidate-evolution-score {
+  text-align: right;
+}
+
+.candidate-evolution-price strong,
+.candidate-evolution-score strong {
+  font-size: 13px;
+}
+
+.candidate-evolution-score span {
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.candidate-evolution-score .positive,
+.candidate-evolution-signal.positive {
+  color: var(--buy);
+}
+
+.candidate-evolution-signals {
+  grid-column: 2 / 4;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.candidate-evolution-signal {
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--panel-2);
+  color: var(--danger);
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.candidate-evolution-row > button {
+  grid-column: 4;
+  grid-row: 1 / span 2;
+  min-height: 34px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+
+.candidate-evolution-reflexion {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.candidate-evolution-reflexion h3 {
+  margin: 0 0 10px;
+}
+
+.candidate-evolution-reflection-grid > section h4 {
+  margin: 0 0 7px;
+}
+
+.candidate-evolution-reflection-grid > section p {
+  margin: 0 0 6px;
+  line-height: 1.55;
+}
+
+.candidate-evolution-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+@media (max-width: 720px) {
+  .candidate-evolution-markets,
+  .candidate-evolution-reflection-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .candidate-evolution-row {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+  }
+
+  .candidate-evolution-signals {
+    grid-column: 2 / -1;
+  }
+
+  .candidate-evolution-row > button {
+    grid-column: 2 / -1;
+    grid-row: auto;
+    justify-self: start;
+  }
+}
+
 .earnings-debate-heading,
 .earnings-judge > div {
   display: flex;

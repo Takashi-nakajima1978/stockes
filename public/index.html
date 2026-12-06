@@ -29,6 +29,7 @@
         <button type="button" data-view-target="us">米国株</button>
         <button type="button" data-view-target="crypto">BTC・為替</button>
         <button type="button" data-view-target="ideas">候補を探す</button>
+        <button type="button" data-view-target="evolution">候補AI進化</button>
         <button type="button" data-view-target="savings">積立</button>
         <button type="button" data-view-target="settings">設定</button>
       </nav>
@@ -760,6 +761,48 @@
               <p>まだ予測結果がありません。毎朝5:00に自動更新します。</p>
             </div>
           </div>
+        </section>
+      </section>
+
+      <section class="view-panel" data-view="evolution">
+        <section class="command-band">
+          <div>
+            <p class="eyebrow">Candidate Evolution</p>
+            <h2>候補AI進化</h2>
+          </div>
+          <div class="actions">
+            <button id="candidateEvolutionRefresh" type="button" class="secondary">表示を更新</button>
+            <button id="candidateEvolutionRun" type="button">実績で進化を判定</button>
+          </div>
+        </section>
+        <section class="source-panel">
+          <div>
+            <strong id="candidateEvolutionStatus">候補実績を読み込み中</strong>
+            <p>「候補を探す」で実際に紹介した日本株・米国株の20営業日後の実績からDSLを進化させ、それぞれのWatchlistに適用します。</p>
+            <small id="candidateEvolutionUpdatedAt">実売買や仮想売買は行いません。候補の順位付けだけに使います。</small>
+          </div>
+          <span id="candidateEvolutionGeneration">世代 -</span>
+        </section>
+        <section class="research-panel candidate-evolution-panel" id="candidateEvolutionPanel">
+          <div class="candidate-evolution-markets">
+            <article class="candidate-evolution-market">
+              <div class="panel-title"><h3>日本株Watchlist</h3><span id="candidateEvolutionJpStatus">-</span></div>
+              <div id="candidateEvolutionJpMetrics" class="candidate-evolution-metrics"></div>
+              <div id="candidateEvolutionJpDsl" class="candidate-evolution-dsl"></div>
+              <div id="candidateEvolutionJpList" class="candidate-evolution-list empty-state"><p>Watchlistを読み込み中...</p></div>
+            </article>
+            <article class="candidate-evolution-market">
+              <div class="panel-title"><h3>米国株Watchlist</h3><span id="candidateEvolutionUsStatus">-</span></div>
+              <div id="candidateEvolutionUsMetrics" class="candidate-evolution-metrics"></div>
+              <div id="candidateEvolutionUsDsl" class="candidate-evolution-dsl"></div>
+              <div id="candidateEvolutionUsList" class="candidate-evolution-list empty-state"><p>Watchlistを読み込み中...</p></div>
+            </article>
+          </div>
+          <section class="candidate-evolution-reflexion">
+            <h3>Reflexion・次世代への変更</h3>
+            <div id="candidateEvolutionReflection"><p>実績を読み込み中...</p></div>
+          </section>
+          <p class="candidate-evolution-note">学習対象は候補紹介時に保存した実際の銘柄・特徴と、その後の実価格です。20営業日以内の高値で+10%到達を「到達」として評価します。時系列の学習・検証・後続期間の基準を満たすまで新DSLは採用しません。履歴は設定バックアップに含まれます。</p>
         </section>
       </section>
 

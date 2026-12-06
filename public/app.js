@@ -25,7 +25,7 @@ function cachedComputation(owner, key, calculate) {
 }
 
 const MANAGED_STOCK_LIMIT = 50;
-const VIEW_KEYS = new Set(["analysis", "performance", "stocks", "us", "crypto", "ideas", "savings", "settings"]);
+const VIEW_KEYS = new Set(["analysis", "performance", "stocks", "us", "crypto", "ideas", "evolution", "savings", "settings"]);
 const VIEW_STORAGE_KEY = "stockSignalActiveView";
 const NISA_GROWTH_ANNUAL_LIMIT_YEN = 2400000;
 const NISA_GROWTH_LIFETIME_LIMIT_YEN = 12000000;
@@ -102,6 +102,8 @@ const state = {
   portfolioInsightsLoaded: false,
   portfolioReviewPending: false,
   portfolioReflectionPending: false,
+  candidateEvolution: null,
+  candidateEvolutionPending: false,
   ideaView: "candidates",
   cryptoView: "btc",
   jpUnheldExpanded: false,
@@ -170,6 +172,21 @@ const els = {
   lmStatus: document.getElementById("lmStatus"),
   jpMarketStatus: document.getElementById("jpMarketStatus"),
   usMarketStatus: document.getElementById("usMarketStatus"),
+  candidateEvolutionStatus: document.getElementById("candidateEvolutionStatus"),
+  candidateEvolutionUpdatedAt: document.getElementById("candidateEvolutionUpdatedAt"),
+  candidateEvolutionGeneration: document.getElementById("candidateEvolutionGeneration"),
+  candidateEvolutionRefresh: document.getElementById("candidateEvolutionRefresh"),
+  candidateEvolutionRun: document.getElementById("candidateEvolutionRun"),
+  candidateEvolutionPanel: document.getElementById("candidateEvolutionPanel"),
+  candidateEvolutionJpStatus: document.getElementById("candidateEvolutionJpStatus"),
+  candidateEvolutionUsStatus: document.getElementById("candidateEvolutionUsStatus"),
+  candidateEvolutionJpMetrics: document.getElementById("candidateEvolutionJpMetrics"),
+  candidateEvolutionUsMetrics: document.getElementById("candidateEvolutionUsMetrics"),
+  candidateEvolutionJpDsl: document.getElementById("candidateEvolutionJpDsl"),
+  candidateEvolutionUsDsl: document.getElementById("candidateEvolutionUsDsl"),
+  candidateEvolutionJpList: document.getElementById("candidateEvolutionJpList"),
+  candidateEvolutionUsList: document.getElementById("candidateEvolutionUsList"),
+  candidateEvolutionReflection: document.getElementById("candidateEvolutionReflection"),
   stockForm: document.getElementById("stockForm"),
   accountCashflowForm: document.getElementById("accountCashflowForm"),
   accountCashflowTable: document.getElementById("accountCashflowTable"),
@@ -1490,6 +1507,8 @@ function renderCurrentDataView() {
     renderCandidateList();
     renderSectorEvidence();
     renderDiscoveryJob();
+  } else if (state.view === "evolution") {
+    renderCandidateEvolution();
   }
 }
 
@@ -1545,6 +1564,7 @@ function ensureViewData(view) {
     return loadCrypto();
   }
   if (view === "ideas") return ensureDataSection("ideas", () => loadDiscoveryCache());
+  if (view === "evolution") return ensureDataSection("candidate-evolution", loadCandidateEvolution);
   if (view === "savings") return loadedDataSections.has("savings") ? loadSavingsNisaContext(true) : ensureDataSection("savings", () => loadSavingsPlans());
   return Promise.resolve();
 }
@@ -1721,6 +1741,7 @@ function setView(view) {
     renderDiscoveryJob();
     if (state.ideaView === "surge") void loadSurgeForecast();
   }
+  if (nextView === "evolution") renderCandidateEvolution();
   void safeLoad("画面データ", () => ensureViewData(nextView));
 }
 
@@ -2735,6 +2756,154 @@ async function runPortfolioReflectionReview() {
     toast("AI判断と実際の価格推移を照合しました。");
   } catch (error) { toast(error.message); }
   finally { state.portfolioReflectionPending = false; renderPortfolioInsights(); }
+}
+
+async function loadCandidateEvolution() {
+  try { state.candidateEvolution = await request("/api/candidate-evolution"); }
+  catch (error) { state.candidateEvolution = { error: error.message || "候補進化データを取得できませんでした。" }; }
+  renderCandidateEvolution();
+}
+
+function candidateEvolutionPct(value) {
+  if (value === null || value === undefined || value === "") return "-";
+  const number = Number(value);
+  return Number.isFinite(number) ? number.toFixed(1) + "%" : "-";
+}
+
+function candidateEvolutionMetricsHtml(market = {}) {
+  const metrics = market.metrics || {};
+  const validation = metrics.champion?.validation || metrics.previous?.validation || metrics.current?.validation;
+  const baseline = metrics.baseline?.validation;
+  const holdout = metrics.champion?.holdout;
+  const rows = [
+    ["実績候補", (market.sampleCount || 0) + "件"],
+    ["学習 / 選定 / 後続", (market.trainingCount || 0) + " / " + (market.validationCount || 0) + " / " + (market.holdoutCount || 0) + "件"],
+    ["選定期間の到達率", candidateEvolutionPct(validation?.hitRatePct) + " / 基準 " + candidateEvolutionPct(baseline?.hitRatePct)],
+    ["選定期間の平均損益", candidateEvolutionPct(validation?.averageReturnPct) + " / 基準 " + candidateEvolutionPct(baseline?.averageReturnPct)],
+    ["後続期間の到達率", candidateEvolutionPct(holdout?.hitRatePct)],
+  ];
+  return rows.map(([label, value]) => "<div><span>" + escapeHtml(label) + "</span><strong>" + escapeHtml(value) + "</strong></div>").join("");
+}
+
+function candidateEvolutionDslHtml(market = {}) {
+  const dsl = market.dsl || {};
+  const add = (dsl.add || []).map((item) => "<li>" + escapeHtml(item) + "</li>").join("");
+  const subtract = (dsl.subtract || []).map((item) => "<li>" + escapeHtml(item) + "</li>").join("");
+  return "<details class='candidate-evolution-dsl-details'><summary>現在の候補選定DSL · "
+    + escapeHtml(dsl.name || market.activeGenome?.name || "初期DSL") + "</summary><p>"
+    + escapeHtml(dsl.selection || "実績が揃うまで初期ルール") + "</p><div class='candidate-evolution-dsl-columns'>"
+    + "<section><strong>加点条件</strong><ul>" + (add || "<li>なし</li>") + "</ul></section>"
+    + "<section><strong>減点条件</strong><ul>" + (subtract || "<li>なし</li>") + "</ul></section></div></details>";
+}
+
+function candidateEvolutionListHtml(items = [], market = "jp") {
+  if (!items.length) return "<p>Watchlistに銘柄がありません。</p>";
+  return items.map((item, index) => {
+    const price = Number(item.currentPrice) > 0
+      ? market === "jp" ? yen(item.currentPrice) : dollarFormats[1].format(item.currentPrice)
+      : "価格未取得";
+    const signals = (item.signals || []).map((signal) =>
+      "<span class='candidate-evolution-signal " + (signal.weight > 0 ? "positive" : "negative") + "'>"
+      + escapeHtml(signal.label) + " " + (signal.weight > 0 ? "+" : "") + signal.weight + "</span>"
+    ).join("");
+    const outcome = item.evaluatedCandidates
+      ? item.evaluatedCandidates + "件評価済 · +10%到達 " + candidateEvolutionPct(item.historicalHitRatePct)
+      : "過去の候補記録なし";
+    return "<article class='candidate-evolution-row'><div class='candidate-evolution-rank'>" + (index + 1) + "</div>"
+      + "<div class='candidate-evolution-identity'><strong>" + escapeHtml(item.name) + "</strong><small>"
+      + escapeHtml(item.symbol) + " · " + (item.holding ? "保有中" : "Watchlist") + " · " + escapeHtml(outcome) + "</small></div>"
+      + "<div class='candidate-evolution-price'><strong>" + escapeHtml(price) + "</strong><small>現在値</small></div>"
+      + "<div class='candidate-evolution-score'><strong>" + Number(item.score || 0) + "点</strong><span class='"
+      + (item.qualifies ? "positive" : "") + "'>" + (item.qualifies ? "DSL条件に該当" : "DSL基準未満") + "</span></div>"
+      + "<div class='candidate-evolution-signals'>" + (signals || "<small>適用できる特徴なし</small>") + "</div>"
+      + "<button type='button' class='secondary' data-evolution-open='" + market + "' data-evolution-symbol='"
+      + escapeAttr(item.symbol) + "'>Watchlistで開く</button></article>";
+  }).join("");
+}
+
+function renderCandidateEvolution() {
+  const payload = state.candidateEvolution;
+  if (!payload) return;
+  if (payload.error) {
+    if (els.candidateEvolutionStatus) els.candidateEvolutionStatus.textContent = payload.error;
+    return;
+  }
+  const jp = payload.markets?.jp || {};
+  const us = payload.markets?.us || {};
+  if (els.candidateEvolutionStatus) {
+    els.candidateEvolutionStatus.textContent = state.candidateEvolutionPending
+      ? "確定実績を確認し、進化できるか判定中..."
+      : "日本株: " + (jp.statusText || "実績待ち") + " · 米国株: " + (us.statusText || "実績待ち");
+  }
+  if (els.candidateEvolutionUpdatedAt) {
+    const date = payload.updatedAt ? new Date(payload.updatedAt).toLocaleString("ja-JP") : "まだありません";
+    els.candidateEvolutionUpdatedAt.textContent = "最終サイクル " + date + " · 実際の候補実績だけを使用";
+  }
+  if (els.candidateEvolutionGeneration) els.candidateEvolutionGeneration.textContent = "日本 "
+    + Number(jp.generation || 0) + "世代 / 米国 " + Number(us.generation || 0) + "世代";
+  if (els.candidateEvolutionJpStatus) els.candidateEvolutionJpStatus.textContent = (jp.statusText || "初期DSL") + " · " + (jp.sampleCount || 0) + "件";
+  if (els.candidateEvolutionUsStatus) els.candidateEvolutionUsStatus.textContent = (us.statusText || "初期DSL") + " · " + (us.sampleCount || 0) + "件";
+  if (els.candidateEvolutionJpMetrics) els.candidateEvolutionJpMetrics.innerHTML = candidateEvolutionMetricsHtml(jp);
+  if (els.candidateEvolutionUsMetrics) els.candidateEvolutionUsMetrics.innerHTML = candidateEvolutionMetricsHtml(us);
+  if (els.candidateEvolutionJpDsl) els.candidateEvolutionJpDsl.innerHTML = candidateEvolutionDslHtml(jp);
+  if (els.candidateEvolutionUsDsl) els.candidateEvolutionUsDsl.innerHTML = candidateEvolutionDslHtml(us);
+  if (els.candidateEvolutionJpList) {
+    const items = payload.candidates?.jp || [];
+    els.candidateEvolutionJpList.classList.toggle("empty-state", !items.length);
+    els.candidateEvolutionJpList.innerHTML = candidateEvolutionListHtml(items, "jp");
+  }
+  if (els.candidateEvolutionUsList) {
+    const items = payload.candidates?.us || [];
+    els.candidateEvolutionUsList.classList.toggle("empty-state", !items.length);
+    els.candidateEvolutionUsList.innerHTML = candidateEvolutionListHtml(items, "us");
+  }
+  if (els.candidateEvolutionReflection) {
+    const one = (label, market) => {
+      const reflection = market.reflexion || {};
+      const text = reflection.aiSummary || reflection.summary || "評価済み実績が揃うと、外れ方を振り返ります。";
+      const source = reflection.aiStatus ? "LM Studio · " + reflection.aiStatus : "実績特徴の統計比較";
+      const warning = reflection.aiWarning ? "<small>" + escapeHtml(reflection.aiWarning) + "</small>" : "";
+      return "<section><h4>" + label + "</h4><p>" + escapeHtml(text) + "</p><small>"
+        + escapeHtml(source) + " · 比較 " + (reflection.evaluated || 0) + "件</small>" + warning + "</section>";
+    };
+    els.candidateEvolutionReflection.innerHTML = "<div class='candidate-evolution-reflection-grid'>"
+      + one("日本株", jp) + one("米国株", us) + "</div>";
+  }
+  if (els.candidateEvolutionRun) {
+    els.candidateEvolutionRun.disabled = state.candidateEvolutionPending;
+    els.candidateEvolutionRun.textContent = state.candidateEvolutionPending ? "判定中..." : "実績で進化を判定";
+  }
+}
+
+async function refreshCandidateEvolutionView(run = false) {
+  state.candidateEvolutionPending = run;
+  renderCandidateEvolution();
+  try {
+    state.candidateEvolution = run
+      ? await request("/api/candidate-evolution/run", { method: "POST", body: "{}" })
+      : await request("/api/candidate-evolution");
+    loadedDataSections.add("candidate-evolution");
+  } catch (error) {
+    state.candidateEvolution = { ...(state.candidateEvolution || {}), error: error.message || "候補進化データを取得できませんでした。" };
+  } finally {
+    state.candidateEvolutionPending = false;
+    renderCandidateEvolution();
+  }
+}
+
+async function openCandidateEvolutionWatchlist(market, symbol) {
+  if (market === "us") {
+    await ensureViewData("us");
+    state.usSelected = symbol;
+    setView("us");
+    renderUs();
+  } else {
+    await ensureViewData("analysis");
+    state.selected = symbol;
+    setView("analysis");
+    renderTable();
+    renderSelection();
+  }
 }
 
 function renderUsTable() {
@@ -10162,6 +10331,14 @@ els.viewButtons.forEach((button) => {
     setView(button.dataset.viewTarget);
     if (navigationMedia.matches && navigationDrawer) navigationDrawer.open = false;
   });
+});
+
+els.candidateEvolutionRefresh?.addEventListener("click", () => refreshCandidateEvolutionView(false));
+els.candidateEvolutionRun?.addEventListener("click", () => refreshCandidateEvolutionView(true));
+els.candidateEvolutionPanel?.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-evolution-open]");
+  if (!button) return;
+  void openCandidateEvolutionWatchlist(button.dataset.evolutionOpen, button.dataset.evolutionSymbol);
 });
 
 els.savingsCreateForm?.addEventListener("submit", async (event) => {
