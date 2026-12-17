@@ -172,6 +172,7 @@ const els = {
   lmStatus: document.getElementById("lmStatus"),
   jpMarketStatus: document.getElementById("jpMarketStatus"),
   usMarketStatus: document.getElementById("usMarketStatus"),
+  usMarketSession: document.getElementById("usMarketSession"),
   candidateEvolutionStatus: document.getElementById("candidateEvolutionStatus"),
   candidateEvolutionUpdatedAt: document.getElementById("candidateEvolutionUpdatedAt"),
   candidateEvolutionGeneration: document.getElementById("candidateEvolutionGeneration"),
@@ -609,7 +610,25 @@ function applyMarketStatus(markets) {
   const jpOpen = markets?.jp?.open === true;
   const usOpen = markets?.us?.open === true;
   setStatus(els.jpMarketStatus, jpOpen, markets?.jp ? (jpOpen ? "開場中" : "休場中") : "確認不可");
-  setStatus(els.usMarketStatus, usOpen, markets?.us ? (usOpen ? "開場中" : "休場中") : "確認不可");
+  const phaseLabels = { overnight: "夜間取引", pre: "プレマーケット", regular: "通常取引", post: "アフター", closed: "休場中" };
+  const phase = markets?.us?.phase;
+  setStatus(els.usMarketStatus, phase ? phase !== "closed" : usOpen,
+    markets?.us ? (phaseLabels[phase] || (usOpen ? "開場中" : "休場中")) : "確認不可");
+  if (els.usMarketSession) {
+    const session = markets?.us?.session;
+    if (!session?.openAt || !session?.closeAt) {
+      els.usMarketSession.textContent = "通常取引時間を確認できません";
+    } else {
+      const formatRange = (timeZone) => {
+        const formatter = new Intl.DateTimeFormat("ja-JP", {
+          timeZone, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+        });
+        return `${formatter.format(new Date(session.openAt))}〜${formatter.format(new Date(session.closeAt))}`;
+      };
+      const extended = phase && !["regular", "closed"].includes(phase);
+      els.usMarketSession.textContent = `${usOpen ? "通常取引" : "次回通常取引"}${session.earlyClose ? "（短縮）" : ""} · NY ${formatRange("America/New_York")} / 日本 ${formatRange("Asia/Tokyo")}${extended ? " · 時間外は30分ごとに更新" : ""}`;
+    }
+  }
 }
 
 async function loadSettings() {
@@ -2930,7 +2949,7 @@ function renderUsTable() {
             </span>
           </div>
         </td>
-        <td>${currentPriceCell(analysis?.price, usd, usPriceDateLabel(analysis?.price?.priceDate))}</td>
+        <td>${currentPriceCell(analysis?.price, usd, usPriceDateLabel(analysis?.price?.priceDate, analysis?.price))}</td>
         <td>${averagePriceCell(position, usd)}</td>
         <td>${usShareCount(position.quantity)}</td>
         <td>${positionPnlUsd(position)}</td>
@@ -2976,7 +2995,14 @@ function renderUsTable() {
   });
 }
 
-function usPriceDateLabel(priceDate = "") {
+function usPriceDateLabel(priceDate = "", price = {}) {
+  const labels = { overnight: "夜間", pre: "プレ", post: "アフター" };
+  if (labels[price?.quoteSession] && Number.isFinite(Date.parse(price.quoteAt))) {
+    const time = new Intl.DateTimeFormat("ja-JP", {
+      timeZone: "America/New_York", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    }).format(new Date(price.quoteAt));
+    return `<small class="us-price-as-of">${labels[price.quoteSession]} NY ${time}</small>`;
+  }
   const date = String(priceDate || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!date) return "";
   return `<small class="us-price-as-of" title="価格データ基準日 ${date[1]}/${date[2]}/${date[3]}">基準 ${date[2]}/${date[3]}</small>`;

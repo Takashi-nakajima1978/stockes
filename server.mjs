@@ -39,6 +39,7 @@ const cacheWrites = new Map();
 const performanceSeriesCache = new Map();
 const savingsForecastCache = new Map();
 const PRICE_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
+const US_EXTENDED_PRICE_REFRESH_INTERVAL_MS = 30 * 60 * 1000;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 loadLocalEnv(path.join(__dirname, ".env"));
@@ -2097,13 +2098,26 @@ async function performUsPriceRefresh(options = {}) {
   const rows = await mapLimit(stocks, 8, async (stock) => {
     const previousAnalysis = previousBySymbol.get(stock.symbol) || null;
     let priceError = "";
-    const fetchedPrice = await fetchPriceHistory(stock.symbol, {
+    let fetchedPrice = await fetchPriceHistory(stock.symbol, {
       timeout: US_QUICK_PRICE_HISTORY_TIMEOUT_MS,
       includeDividendForecast: true,
     }).catch((error) => {
       priceError = error.message || "価格を取得できませんでした";
       return emptyPrice();
     });
+    const phase = usTradingPhase(new Date());
+    if (["overnight", "pre", "post"].includes(phase) && usablePrice(fetchedPrice)) {
+      const extended = await fetchUsExtendedQuote(stock.symbol, phase).catch(() => null);
+      if (extended && (!fetchedPrice.quoteAt || Date.parse(extended.quoteAt) > Date.parse(fetchedPrice.quoteAt))) {
+        fetchedPrice = { ...fetchedPrice, ...extended };
+      }
+      const saved = previousAnalysis?.price;
+      if (saved?.quoteSession && saved.quoteSession !== "regular" && Number(saved.current) > 0
+        && (!fetchedPrice.quoteAt || Date.parse(saved.quoteAt) > Date.parse(fetchedPrice.quoteAt))) {
+        fetchedPrice = { ...fetchedPrice, current: saved.current, quoteAt: saved.quoteAt,
+          quoteSession: saved.quoteSession, priceDate: saved.priceDate };
+      }
+    }
     const price = await dividendHistory.merge("us", stock.symbol,
       usablePrice(fetchedPrice) ? fetchedPrice : previousAnalysis?.price || fetchedPrice);
     if (!usablePrice(fetchedPrice)) {
@@ -3335,6 +3349,7 @@ function compactUsPrice(price = {}) {
     fetchedAt: price.fetchedAt,
     priceDate: price.priceDate || "",
     quoteAt: price.quoteAt || "",
+    quoteSession: price.quoteSession || "regular",
     current: price.current,
     return1m: price.return1m,
     return3m: price.return3m,
@@ -4166,9 +4181,14 @@ async function runScheduledPriceRefresh() {
     ["crypto", analyzeCryptoHolding],
   ];
   await Promise.all(markets.map(async ([market, refresh]) => {
-    if (market !== "crypto" && settings.marketHoursOnlyRefresh && !isMarketOpen(market, now)) return;
-    if (now.getTime() - (priceRefreshAttempts.get(market) || 0) < PRICE_REFRESH_INTERVAL_MS) return;
-    priceRefreshAttempts.set(market, now.getTime());
+    const phase = market === "US" ? usTradingPhase(now) : null;
+    if (market !== "crypto" && settings.marketHoursOnlyRefresh
+      && (market === "US" ? phase === "closed" : !isMarketOpen(market, now))) return;
+    const extended = market === "US" && ["overnight", "pre", "post"].includes(phase);
+    const interval = extended ? US_EXTENDED_PRICE_REFRESH_INTERVAL_MS : PRICE_REFRESH_INTERVAL_MS;
+    const attemptKey = extended ? "US:extended" : market;
+    if (now.getTime() - (priceRefreshAttempts.get(attemptKey) || 0) < interval) return;
+    priceRefreshAttempts.set(attemptKey, now.getTime());
     try {
       await refresh({ auto: true });
     } catch (error) {
@@ -4415,12 +4435,59 @@ function isMarketOpen(market, value = new Date()) {
   if (!parts) return false;
   if (market === "US") {
     if (!isUsExchangeBusinessDay(parts)) return false;
-    return minuteOfDay(parts) >= (9 * 60 + 30) && minuteOfDay(parts) < (16 * 60);
+    return minuteOfDay(parts) >= (9 * 60 + 30) && minuteOfDay(parts) < usRegularCloseMinutes(parts);
   }
   if (!isJpExchangeBusinessDay(parts)) return false;
   const minutes = minuteOfDay(parts);
   return (minutes >= 9 * 60 && minutes < 11 * 60 + 30)
     || (minutes >= 12 * 60 + 30 && minutes < 15 * 60 + 30);
+}
+
+function usTradingPhase(now = new Date()) {
+  const local = zonedParts(now, "America/New_York");
+  if (!local) return "closed";
+  const minutes = minuteOfDay(local);
+  const businessDay = isUsExchangeBusinessDay(local);
+  if (now >= new Date("2026-12-07T02:00:00Z")) {
+    if (minutes >= 21 * 60 && isUsExchangeBusinessDay(offsetDate(local, 1))) return "overnight";
+    if (minutes < 4 * 60 && businessDay) return "overnight";
+  }
+  if (!businessDay) return "closed";
+  const close = usRegularCloseMinutes(local);
+  if (minutes >= 4 * 60 && minutes < 9 * 60 + 30) return "pre";
+  if (minutes >= 9 * 60 + 30 && minutes < close) return "regular";
+  const extendedClose = close < 16 * 60 ? 17 * 60 : 20 * 60;
+  if (minutes >= close && minutes < extendedClose) return "post";
+  return "closed";
+}
+
+async function fetchUsExtendedQuote(symbol, phase) {
+  const url = new URL(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}`);
+  url.searchParams.set("range", "1d");
+  url.searchParams.set("interval", "1m");
+  url.searchParams.set("includePrePost", "true");
+  const data = await fetchWithTimeout(url, { timeout: US_QUICK_PRICE_HISTORY_TIMEOUT_MS, parseJson: true });
+  const result = data?.chart?.result?.[0];
+  if (!result) return null;
+  const meta = result.meta || {};
+  const candidates = [
+    [meta.preMarketTime, meta.preMarketPrice],
+    [meta.postMarketTime, meta.postMarketPrice],
+    [meta.overnightMarketTime, meta.overnightMarketPrice],
+  ];
+  const closes = result.indicators?.quote?.[0]?.close || [];
+  (result.timestamp || []).forEach((time, index) => candidates.push([time, closes[index]]));
+  const quote = candidates.sort((a, b) => Number(b[0] || 0) - Number(a[0] || 0)).find(([time, price]) => {
+    const instant = new Date(Number(time) * 1000);
+    return nullablePositiveNumber(price) && Number.isFinite(instant.getTime())
+      && instant <= new Date() && usTradingPhase(instant) === phase;
+  });
+  if (!quote) return null;
+  const quoteAt = new Date(Number(quote[0]) * 1000).toISOString();
+  return {
+    current: Number(quote[1]), quoteAt, quoteSession: phase,
+    priceDate: dateInTimeZone(Number(quote[0]), "America/New_York"),
+  };
 }
 
 function zonedParts(value, timeZone) {
@@ -4434,7 +4501,7 @@ function zonedParts(value, timeZone) {
     hour: "2-digit",
     minute: "2-digit",
     weekday: "short",
-    hour12: false,
+    hourCycle: "h23",
   }).formatToParts(date).map((part) => [part.type, part.value]));
   return {
     year: Number(parts.year),
@@ -4457,10 +4524,48 @@ function isJpExchangeBusinessDay(parts) {
 }
 
 function isUsExchangeBusinessDay(parts) {
-  if (parts.weekday === "Sat" || parts.weekday === "Sun") return false;
+  if ([0, 6].includes(weekdayUtc(parts))) return false;
   const key = ymd(parts);
   const holidays = new Set(usExchangeHolidays(parts.year).map(ymd));
   return !holidays.has(key);
+}
+
+function usRegularCloseMinutes(parts) {
+  const thanksgiving = nthWeekdayOfMonth(parts.year, 11, 4, 4);
+  const afterThanksgiving = ymd(offsetDate(thanksgiving, 1));
+  const key = ymd(parts);
+  const earlyClose = key === afterThanksgiving
+    || (parts.month === 7 && parts.day === 3)
+    || (parts.month === 12 && parts.day === 24);
+  return (earlyClose ? 13 : 16) * 60;
+}
+
+function newYorkTimeInstant(parts, hour, minute) {
+  const target = Date.UTC(parts.year, parts.month - 1, parts.day, hour, minute);
+  let instant = target;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const local = zonedParts(new Date(instant), "America/New_York");
+    const represented = Date.UTC(local.year, local.month - 1, local.day, local.hour, local.minute);
+    const adjustment = target - represented;
+    instant += adjustment;
+    if (!adjustment) break;
+  }
+  return new Date(instant);
+}
+
+function usRegularSession(now = new Date()) {
+  const local = zonedParts(now, "America/New_York");
+  if (!local) return null;
+  for (let day = 0; day < 15; day += 1) {
+    const date = offsetDate(local, day);
+    if (!isUsExchangeBusinessDay(date)) continue;
+    const closeMinutes = usRegularCloseMinutes(date);
+    const openAt = newYorkTimeInstant(date, 9, 30);
+    const closeAt = newYorkTimeInstant(date, Math.floor(closeMinutes / 60), closeMinutes % 60);
+    if (closeAt <= now) continue;
+    return { openAt: openAt.toISOString(), closeAt: closeAt.toISOString(), earlyClose: closeMinutes < 16 * 60 };
+  }
+  return null;
 }
 
 function jpExchangeHolidays(year) {
@@ -11918,6 +12023,8 @@ async function status() {
         open: isMarketOpen("US", now),
         timeZone: "America/New_York",
         regularHours: "9:30-16:00",
+        session: usRegularSession(now),
+        phase: usTradingPhase(now),
       },
       crypto: {
         label: "BTC",
