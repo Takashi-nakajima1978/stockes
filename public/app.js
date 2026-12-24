@@ -2075,7 +2075,7 @@ function stockRow(stock, compact, options = {}) {
         <td>${multipleText(financials.per)}</td>
         <td>${pct(revenueGrowthPct)}</td>
         <td><span class="badge ${actionClasses[action] || "watch"}">${actionLabels[action] || "要確認"}</span></td>
-        ${options.deletable ? `<td class="candidate-delete-cell"><button type="button" class="secondary candidate-delete" data-remove="${escapeAttr(stock.symbol)}" data-remove-confirm="candidate" aria-label="${escapeAttr(stock.name)}を候補から削除" title="候補から削除">削除</button></td>` : ""}
+        ${options.deletable ? `<td><button type="button" class="icon" data-remove="${escapeAttr(stock.symbol)}" data-remove-confirm="candidate" aria-label="${escapeAttr(stock.name)}を候補から削除" title="候補から削除">×</button></td>` : ""}
       </tr>
     `;
   }

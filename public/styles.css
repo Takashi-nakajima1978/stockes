@@ -1058,21 +1058,6 @@ table {
   width: 140px;
 }
 
-.unheld-watchlist-table th:nth-child(10),
-.unheld-watchlist-table td:nth-child(10) {
-  width: 120px;
-}
-
-.unheld-watchlist-table th:nth-child(11),
-.unheld-watchlist-table td:nth-child(11) {
-  width: 140px;
-}
-
-.unheld-watchlist-table th:nth-child(12),
-.unheld-watchlist-table td:nth-child(12) {
-  width: 76px;
-}
-
 .watchlist-group-heading,
 .unheld-watchlist > summary {
   min-height: 48px;
@@ -1154,6 +1139,15 @@ table {
 .manage-table {
   min-width: 1190px;
   table-layout: fixed;
+}
+
+.unheld-watchlist-table {
+  min-width: 1289px;
+}
+
+.unheld-watchlist-table th:nth-child(11),
+.unheld-watchlist-table td:nth-child(11) {
+  width: 100px;
 }
 
 .us-manage-table {
