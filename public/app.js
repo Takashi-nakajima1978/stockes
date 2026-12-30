@@ -145,6 +145,8 @@ const performanceChartState = {
 };
 const savingsChartStates = new Map();
 const savingsSeriesRequests = new Map();
+const SAVINGS_SERIES_STORAGE_PREFIX = "stockSignalSavingsSeries:v1:";
+const SAVINGS_SERIES_STORAGE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 let savingsSyncRunning = false;
 let savingsRenderedMonth = "";
 let savingsOrderSaving = false;
@@ -806,6 +808,7 @@ async function loadSavingsPlans() {
   const payload = await request("/api/savings-plans");
   state.savingsPlans = Array.isArray(payload.plans) ? payload.plans : [];
   state.savingsNisaContext = payload.nisaContext || { available: false };
+  hydrateSavingsSeriesCache(state.savingsPlans);
   savingsNisaContextCheckedAt = Date.now();
   const monthField = els.savingsCreateForm?.elements.namedItem("startMonth");
   if (monthField && !monthField.value) monthField.value = localMonthKey();
@@ -817,13 +820,16 @@ async function loadSavingsPlans() {
   if (dateField) dateField.max = localDateKey();
   renderSavings();
   const plans = savingsSeriesPlans(state.savingsPlans);
-  for (let index = 0; index < plans.length; index += 4) {
-    await Promise.allSettled(plans.slice(index, index + 4).map(async (plan) => {
+  for (let index = 0; index < plans.length; index += 8) {
+    const batch = plans.slice(index, index + 8);
+    const pending = batch.map(async (plan) => {
       const fromDate = savingsPlanStartDate(plan);
       const cached = state.savingsSeries[plan.symbol];
       if (savingsSeriesIsFresh(cached, fromDate)) return;
       await fetchSavingsSeries(plan.symbol, fromDate);
-    }));
+    });
+    if (state.view === "savings" && batch.some((plan) => state.savingsSeries[plan.symbol]?.loading) && !hasPendingSavingsEdit()) renderSavings();
+    await Promise.allSettled(pending);
     if (state.view === "savings" && !hasPendingSavingsEdit()) renderSavings();
   }
   if (state.view === "savings" && !hasPendingSavingsEdit()) renderSavings();
@@ -1083,13 +1089,15 @@ function savingsPlanHtml(plan, view = { history: { rows: [], total: 0, monthlyAm
   const openingBalanceNote = unitAnchored
     ? `起点評価額 ${yen(valuation.openingValue)}（${Number(valuation.startingUnits).toLocaleString("ja-JP", { maximumFractionDigits: 8 })}口 × 基準価額 ${yen(valuation.anchor.nav)}）。基準日より前は損益計算に含めません。`
     : `開始前の評価額 ${yen(valuation.openingValue)}${valuation.status === "reconstructed" ? `（${escapeHtml(valuation.anchor.date)}の入力評価額から逆算・基準価額 ${escapeHtml(valuation.anchor.navDate)}）` : ""}。${principalKnown ? `計算に使用した開始前元本 ${yen(valuation.openingPrincipal)}${valuation.principalAnchor ? "（基準日の元本から登録買付を控除）" : ""}。元本は投入額、評価額は値動きを含む金額で、同じとは限りません。` : valuation.openingValue > 0 ? "開始前の投資元本は未入力のため、過去からの総損益は未算出です。" : "開始前の保有分なし。"} グラフ開始時点は初回買付後です。`;
-  const historyNote = series?.error
+  const historyNote = series?.loading
+    ? series?.series?.length
+      ? "保存済みの基準価額を表示しながら、最新データを確認しています。"
+      : "基準価額を取得しています。"
+    : series?.error
     ? `基準価額を取得できません: ${series.error}`
     : series?.series?.length
       ? `日次の公表基準価額 ${formatDate(valuation.rows[0]?.date || series.series[0].date)}〜${formatDate(valuation.rows.at(-1)?.date || series.series.at(-1).date)}を使用。積立は各月12日に最も近い観測値、通常購入は購入日以前で最も近い観測値で口数換算した参考評価額です。実際の約定日・価格とは異なる場合があります。`
-      : series?.loading
-        ? "基準価額を取得しています。"
-        : "ファンドコードから基準価額の履歴を取得します。";
+      : "ファンドコードから基準価額の履歴を取得します。";
   const providerOptions = [
     ["rakuten", "楽天証券"],
     ["sbi", "SBI証券"],
@@ -1321,12 +1329,51 @@ async function fetchSavingsSeries(symbol, fromDate = "") {
     try {
       const data = await request(`/api/price-series?market=fund&daily=1&from=${encodeURIComponent(fromDate)}&symbol=${encodeURIComponent(symbol)}`);
       state.savingsSeries[symbol] = { series: data.series || [], loaded: true, fromDate, fetchedAt: Date.now(), attemptedAt: Date.now() };
+      persistSavingsSeriesCache(symbol, state.savingsSeries[symbol]);
     } catch (error) {
       state.savingsSeries[symbol] = { ...cached, loading: false, loaded: true, attemptedAt: Date.now(), error: error.message || "価格履歴を取得できません" };
     } finally { savingsSeriesRequests.delete(key); }
   })();
   savingsSeriesRequests.set(key, task);
   return task;
+}
+
+function hydrateSavingsSeriesCache(plans = []) {
+  const now = Date.now();
+  for (const plan of savingsSeriesPlans(plans)) {
+    try {
+      const raw = localStorage.getItem(`${SAVINGS_SERIES_STORAGE_PREFIX}${plan.symbol}`);
+      if (!raw) continue;
+      const cached = JSON.parse(raw);
+      const fetchedAt = Number(cached?.fetchedAt);
+      const fromDate = String(cached?.fromDate || "");
+      if (!Array.isArray(cached?.series) || !Number.isFinite(fetchedAt) || now - fetchedAt > SAVINGS_SERIES_STORAGE_MAX_AGE_MS
+        || fetchedAt > now || fromDate > savingsPlanStartDate(plan)) continue;
+      const series = cached.series.map((point) => {
+        const date = Array.isArray(point) ? String(point[0] || "") : String(point?.date || "");
+        const close = Number(Array.isArray(point) ? point[1] : point?.close);
+        return { date, close };
+      }).filter((point) => /^\d{4}-\d{2}-\d{2}$/.test(point.date) && Number.isFinite(point.close) && point.close > 0);
+      if (series.length) state.savingsSeries[plan.symbol] = { series, loaded: true, fromDate, fetchedAt, attemptedAt: fetchedAt };
+    } catch {
+      // Local cache is an acceleration only; the server remains the source of truth.
+    }
+  }
+}
+
+function persistSavingsSeriesCache(symbol, entry = {}) {
+  if (!Array.isArray(entry.series) || !entry.series.length) return;
+  try {
+    const series = entry.series.map((point) => [String(point?.date || ""), Number(point?.close)])
+      .filter(([date, close]) => /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(close) && close > 0);
+    localStorage.setItem(`${SAVINGS_SERIES_STORAGE_PREFIX}${symbol}`, JSON.stringify({
+      fromDate: String(entry.fromDate || ""),
+      fetchedAt: Number(entry.fetchedAt) || Date.now(),
+      series,
+    }));
+  } catch {
+    // Quota or browser privacy settings must not block the live server fetch.
+  }
 }
 
 function savingsSeriesIsFresh(cached, fromDate = "", nowValue = new Date()) {
@@ -1402,8 +1449,8 @@ async function syncSavingsView() {
   if (!stale.length && savingsRenderedMonth === localMonthKey()) return;
   savingsSyncRunning = true;
   try {
-    for (let index = 0; index < stale.length; index += 4) {
-      await Promise.allSettled(stale.slice(index, index + 4).map((plan) => fetchSavingsSeries(plan.symbol, savingsPlanStartDate(plan))));
+    for (let index = 0; index < stale.length; index += 8) {
+      await Promise.allSettled(stale.slice(index, index + 8).map((plan) => fetchSavingsSeries(plan.symbol, savingsPlanStartDate(plan))));
     }
     if (state.view === "savings" && !hasPendingSavingsEdit()) renderSavings();
   } finally { savingsSyncRunning = false; }
